@@ -418,8 +418,8 @@ function monthView() {
   const p = progress(jobs);
   if (S.hideDone) jobs = jobs.filter(j => state(j) !== 'green');
   if (q) jobs = jobs.filter(j => (j.ref + ' ' + j.wo + ' ' + j.loc + ' ' + shortLoc(j.loc) + ' ' + j.job).toLowerCase().includes(q));
-  const rank = { amber: 0, red: 1, green: 2 };
-  jobs.sort((a, b) => rank[state(a)] - rank[state(b)] || shortLoc(a.loc).localeCompare(shortLoc(b.loc)));
+  const vpn = j => { const m = /^VP(\d+)/i.exec(j.ref || ''); return m ? Number(m[1]) : Infinity; };
+  jobs.sort((a, b) => vpn(a) - vpn(b) || String(a.ref).localeCompare(String(b.ref)));
   const cards = jobs.map(jobCard).join('') || '<div class="empty">' + (S.hideDone ? 'All done here 🎉' : 'No jobs') + '</div>';
   return '<div class="top"><button class="back" data-act="home">‹</button><h1>' + esc(m.label) + '</h1>' + syncChip() + '</div>' +
     '<div class="money" style="margin:0 2px"><b>' + money(p.done) + '</b> of ' + money(p.tot) + ' <span class="jn">· ' + p.nDone + '/' + p.n + ' jobs</span></div>' + bar(p) + key(p) + '<div style="height:10px"></div>' +
