@@ -517,7 +517,10 @@ function pairs_(before, after, img, esc) {
   const num = (f, i) => { const m = String(f.name).match(/\b(?:Before|After) (\d+)\b/i); return m ? Number(m[1]) : i + 1; };
   const uniq = l => new Set(l.map(num)).size === l.length;
   const byNum = uniq(before) && uniq(after);     // app photos: Before N sits beside After N
-  const cap = f => esc(String(f.name).replace(/\.[a-z0-9]+$/i, '').split(' - ').slice(byNum ? -1 : -2).join(' - '));
+  const label = {};   // caption is just "Before 3" / "After 3", whatever the file is called
+  before.forEach((f, i) => { label[f.id] = 'Before ' + (byNum ? num(f, i) : i + 1); });
+  after.forEach((f, i) => { label[f.id] = 'After ' + (byNum ? num(f, i) : i + 1); });
+  const cap = f => esc(label[f.id] || '');
   const dims = f => { try { const m = JSON.parse(UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?fields=imageMediaMetadata(width,height,rotation)', { headers: auth_() }).getContentText()).imageMediaMetadata || {}; const rot = m.rotation === 1 || m.rotation === 3; return { w: (rot ? m.height : m.width) || 4, h: (rot ? m.width : m.height) || 3 }; } catch (e) { return { w: 4, h: 3 }; } };
   const BW = SR_PHOTO.w, BH = SR_PHOTO.h;
   const pic = f => {
@@ -541,12 +544,12 @@ function pairs_(before, after, img, esc) {
   if (!rows.length) return '';
   let html = '';
   for (let p = 0; p * SR_PHOTO.rows < rows.length; p++) {
-    html += '<p style="page-break-after:always;margin:0"></p>' + (p ? '' : '<h2>Before and After Photos</h2>') +
+    html += (p ? '<p style="page-break-before:always;margin:0"></p>' : '<h2 style="page-break-before:always">Before and After Photos</h2>') +
       '<table style="border:none">' + rows.slice(p * SR_PHOTO.rows, (p + 1) * SR_PHOTO.rows).map(r => '<tr>' + pic(r[0]) + pic(r[1]) + '</tr>').join('') + '</table>';
   }
   return html;
 }
-const SR_PHOTO = { rows: 4, w: 270, h: 170 };   // 8 photos per page (4 rows of 2)
+const SR_PHOTO = { rows: 4, w: 270, h: 185 };   // 8 photos per page (4 rows of 2)
 
 /** The register's IPRO date (e.g. "23/11/26" or "20/10") as a Date, using the job's month for the year when it's missing. */
 function iproDate_(job) {
