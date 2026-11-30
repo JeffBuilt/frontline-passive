@@ -526,8 +526,8 @@ function pairs_(before, after, img, esc) {
   const pic = f => {
     if (!f) return '<td style="width:' + BW + 'px;border:none"></td>';   // no "not taken" placeholders
     const src = img(f.id), d = dims(f), k = Math.min(BW / d.w, BH / d.h);
-    return '<td style="width:' + BW + 'px;height:' + (BH + 16) + 'px;text-align:center;vertical-align:top;border:none;padding:2px 4px">' +
-      (src ? '<img src="' + src + '" width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '"><br>' : '') + '<span class="cap">' + cap(f) + '</span></td>';
+    return '<td style="width:' + BW + 'px;height:' + (BH + 6) + 'px;text-align:center;vertical-align:top;border:none;padding:2px 4px">' +
+      (src ? '<img src="' + src + '" width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '">' : '') + '</td>';   // no captions: photos only
   };
   // Rows of two: Before N beside After N for app photos, otherwise all befores then all afters.
   let rows = [];
