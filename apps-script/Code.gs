@@ -27,7 +27,7 @@ const SUB = { before: 'Before Photos', after: 'After Photos', docs: 'Docs' };
 const ARCHIVE = 'Archived (removed in app)';   // inside Before Photos / After Photos; never in counts or reports
 
 // WO tab columns (0-based). G "PO Received" was added in Nov 2026, so everything from G on moved one to the right.
-const W = { ref: 0, wo: 1, loc: 2, job: 3, status: 5, price: 8, month: 11 };
+const W = { ref: 0, wo: 1, loc: 2, job: 3, status: 5, ipro: 7, price: 8, month: 11 };
 // Folders tab columns (1-based)
 const F = { key: 1, ref: 2, wo: 3, url: 4, invoice: 5, sr: 6, before: 9, after: 10, name: 11, docs: 12 };  // M = Before ID, N = After ID
 const DONE_HEADER = 'Marked complete';   // app override column, found by its header (added after the last column if missing)
@@ -198,7 +198,7 @@ function readWO_() {
     last = mi;
     out.push({
       row: i + 1, ym: year + '-' + String(mi + 1).padStart(2, '0'),
-      ref: s_(r[W.ref]), wo: s_(r[W.wo]), loc: s_(r[W.loc]), job: s_(r[W.job]), status: s_(r[W.status]), price: s_(r[W.price]),
+      ref: s_(r[W.ref]), wo: s_(r[W.wo]), loc: s_(r[W.loc]), job: s_(r[W.job]), status: s_(r[W.status]), price: s_(r[W.price]), ipro: s_(r[W.ipro]),
     });
   }
   return out;
@@ -508,16 +508,64 @@ const SR = {
   },
 };
 
-/** Report photos: Before N beside After N, then any photo without a partner. */
+/**
+ * Report photos, all on one page: Before N beside After N (photos without a partner get an empty slot).
+ * Sized from each photo's real shape so the whole set fits the page. If there are too many rows to stay readable
+ * (more than 6), it falls back to one page of Before photos and one page of After photos.
+ */
 function pairs_(before, after, img, esc) {
   const num = (f, i) => { const m = String(f.name).match(/\b(?:Before|After) (\d+)\b/i); return m ? Number(m[1]) : i + 1; };
-  const A = {}; after.forEach((f, i) => { A[num(f, i)] = f; });
-  const cell = (f, label) => { const src = f ? img(f.id) : ''; return '<div class="ph">' + (src ? '<img src="' + src + '">' : '<div style="height:200px;border:1px dashed #9bbcb0"></div>') + '<div class="cap">' + label + '</div></div>'; };
-  const rows = [];
-  before.forEach((f, i) => { const n = num(f, i); rows.push(cell(f, 'Before ' + n) + cell(A[n], A[n] ? 'After ' + n : 'After ' + n + ' – not taken')); delete A[n]; });
-  const extra = Object.keys(A).map(Number).sort((x, y) => x - y).map(n => cell(A[n], 'After ' + n));
-  if (!rows.length && !extra.length) return '';
-  return '<div class="pb"></div><h2>Before and After Photos</h2><div class="g">' + rows.join('') + extra.join('') + '</div>';
+  const uniq = l => new Set(l.map(num)).size === l.length;
+  const byNum = uniq(before) && uniq(after);     // app photos: Before N sits beside After N
+  const B = {}, A = {};
+  before.forEach((f, i) => { B[byNum ? num(f, i) : i + 1] = f; });
+  after.forEach((f, i) => { A[byNum ? num(f, i) : i + 1] = f; });
+  const keys = Object.keys(Object.assign({}, B, A)).map(Number).sort((x, y) => x - y);
+  const cap = (f, fallback) => f ? esc(String(f.name).replace(/\.[a-z0-9]+$/i, '').split(' - ').slice(byNum ? -1 : -2).join(' - ')) : fallback;
+  if (!keys.length) return '';
+  const dims = f => { try { const m = JSON.parse(UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?fields=imageMediaMetadata(width,height,rotation)', { headers: auth_() }).getContentText()).imageMediaMetadata || {}; const rot = m.rotation === 1 || m.rotation === 3; return { w: (rot ? m.height : m.width) || 4, h: (rot ? m.width : m.height) || 3 }; } catch (e) { return { w: 4, h: 3 }; } };
+  const fit = (f, bw, bh) => { const d = dims(f); const k = Math.min(bw / d.w, bh / d.h); return { w: Math.round(d.w * k), h: Math.round(d.h * k) }; };
+  const pic = (f, bw, bh, label) => {
+    if (!f) return '<td style="width:' + bw + 'px;height:' + bh + 'px;border:1px dashed #9bbcb0;text-align:center;font-size:8pt;color:#999">' + label + '<br>not taken</td>';
+    const src = img(f.id); const s = fit(f, bw, bh);
+    return '<td style="width:' + bw + 'px;text-align:center;vertical-align:top;border:none">' + (src ? '<img src="' + src + '" width="' + s.w + '" height="' + s.h + '">' : '') + '<div class="cap">' + label + '</div></td>';
+  };
+  const PAGE_W = 560, PAGE_H = 600;   // usable px on the A4 page under the heading
+  if (keys.length <= 6) {
+    const bw = Math.floor((PAGE_W - 20) / 2), bh = Math.min(330, Math.floor(PAGE_H / keys.length) - 22);
+    const rows = keys.map(n => '<tr>' + pic(B[n], bw, bh, cap(B[n], 'Before ' + n)) + pic(A[n], bw, bh, cap(A[n], 'After ' + n)) + '</tr>').join('');
+    return '<p style="page-break-after:always;margin:0"></p><h2>Before and After Photos</h2><table style="border:none">' + rows + '</table>';
+  }
+  // More than 6 rows: Before grid then After grid, sized to share one page; only if photos would get too small, one page each.
+  const kB = Object.keys(B).map(Number).sort((x, y) => x - y), kA = Object.keys(A).map(Number).sort((x, y) => x - y);
+  const sizeFor = (lists, h) => {   // pick the column count that gives the biggest photos
+    let best = null;
+    for (let cols = 2; cols <= 5; cols++) {
+      const rowsN = lists.reduce((t, k) => t + Math.ceil(k.length / cols), 0);
+      const bw = Math.floor((PAGE_W - 10 * cols) / cols), bh = Math.min(260, Math.floor((h - 30 * lists.length) / rowsN) - 22);
+      const eff = Math.min(bw * 0.75, bh);
+      if (!best || eff > best.eff) best = { cols: cols, bw: bw, bh: bh, eff: eff };
+    }
+    return best;
+  };
+  const grid = (title, ks, map, z, brk) => {
+    if (!ks.length) return '';
+    let html = '';
+    for (let r = 0; r * z.cols < ks.length; r++) html += '<tr>' + ks.slice(r * z.cols, r * z.cols + z.cols).map(n => pic(map[n], z.bw, z.bh, cap(map[n], title.replace(/ Photos$/, '') + ' ' + n))).join('') + '</tr>';
+    return (brk ? '<p style="page-break-after:always;margin:0"></p>' : '') + '<h2>' + title + '</h2><table style="border:none">' + html + '</table>';
+  };
+  const both = sizeFor([kB, kA].filter(k => k.length), PAGE_H);
+  if (both.eff >= 70) return grid('Before Photos', kB, B, both, true) + grid('After Photos', kA, A, both, !kB.length);
+  return grid('Before Photos', kB, B, sizeFor([kB], PAGE_H), true) + grid('After Photos', kA, A, sizeFor([kA], PAGE_H), true);
+}
+
+/** The register's IPRO date (e.g. "23/11/26" or "20/10") as a Date, using the job's month for the year when it's missing. */
+function iproDate_(job) {
+  const m = String(job && job.ipro || '').match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (!m) return null;
+  let y = m[3] ? Number(m[3]) : Number(String(job.ym || '').slice(0, 4)) || new Date().getFullYear();
+  if (y < 100) y += 2000;
+  return new Date(y, Number(m[2]) - 1, Number(m[1]), 12);
 }
 
 function where_(p) { return [p.location, p.building, p.site].filter(String).join(', '); }
@@ -533,53 +581,77 @@ function finish_(b) {
   const docs = child_(jf.folder, SUB.docs);
   const photos = k => { const it = jf.folder.getFoldersByName(SUB[k]); return it.hasNext() ? images_(it.next()) : []; };
   const before = photos('before'), after = photos('after');
-  const date = b.date ? new Date(b.date + 'T12:00:00') : new Date();
+  const date = b.date ? new Date(b.date + 'T12:00:00') : iproDate_(job) || new Date();
 
   const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const img = id => { try { return thumb_(id, 900); } catch (e) { return ''; } };
   const fileImg = id => { try { const bl = DriveApp.getFileById(id).getBlob(); return 'data:' + bl.getContentType() + ';base64,' + Utilities.base64Encode(bl.getBytes()); } catch (e) { return ''; } };
-  const cell = (k, v) => '<td class="k">' + k + '</td><td>' + esc(v) + '</td>';
+  const cell = (k, v) => '<td bgcolor="#4a8f78" style="background:#4a8f78;color:#ffffff;font-weight:bold;width:17%;border:1px solid #9bbcb0;padding:5px 7px;font-size:9.5pt">' + k + '</td><td style="border:1px solid #9bbcb0;padding:5px 7px;font-size:9.5pt">' + esc(v) + '</td>';
   const notes = [t.notes, s_(b.notes)].filter(String).join(' ');
   const gallery = (title, list) => !list.length ? '' :
-    '<div class="pb"></div><h2>' + title + '</h2><div class="g">' +
+    '<p style="page-break-after:always;margin:0"></p><h2>' + title + '</h2><div class="g">' +
     list.map(ph => { const src = img(ph.id); return src ? '<div class="ph"><img src="' + src + '"><div class="cap">' + esc(ph.name.replace(/\.[a-z]+$/i, '')) + '</div></div>' : ''; }).join('') + '</div>';
 
   const html = '<html><head><style>' +
-    'body{font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;color:#222;margin:0}' +
+    'body{font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#222;margin:0}' +
     '.hd{display:table;width:100%;margin-bottom:18px}.hd>div{display:table-cell;vertical-align:middle}' +
     '.logo img{height:62px}.title{background:#1f1f1f;color:#fff;text-align:right;padding:16px 18px;width:55%}' +
     '.title b{font-size:20pt;letter-spacing:.5px;display:block}.title span{color:#5fb89a;font-size:10pt}' +
     'h2{color:#2e7d64;font-size:12pt;margin:14px 0 5px;border-bottom:1px solid #2e7d64;padding-bottom:3px}' +
-    'h3{color:#2e7d64;font-size:11pt;margin:12px 0 3px}p{margin:0 0 4px}ul{margin:2px 0 4px 18px;padding:0}li{margin:1px 0}' +
+    'h3{color:#2e7d64;font-size:10pt;margin:6px 0 2px}p{margin:0 0 2px}ul{margin:0 0 2px 18px;padding:0}li{margin:0}' +
     'table{width:100%;border-collapse:collapse}td{border:1px solid #9bbcb0;padding:5px 7px;font-size:9.5pt}' +
     'td.k{background:#4a8f78;color:#fff;font-weight:bold;width:17%}' +
     '.so{border:1px solid #9bbcb0;width:45%;margin-top:14px}.so div{background:#4a8f78;color:#fff;font-weight:bold;padding:5px 8px}.so img{height:64px;margin:6px 8px}' +
     '.pb{page-break-before:always}.g{text-align:left}.ph{display:inline-block;width:47%;margin:0 2% 10px 0;vertical-align:top}' +
     '.ph img{width:100%;max-height:330px;object-fit:contain}.cap{font-size:8pt;color:#555}' +
     '</style></head><body>' +
-    '<div class="hd"><div class="logo"><img src="' + fileImg(LOGO_ID) + '"></div><div class="title"><b>SERVICE REPORT</b><span>' + esc(t.title || jobName) + '</span></div></div>' +
-    '<h2>Job Details</h2><table>' +
+    '<table style="width:100%;border-collapse:collapse;margin-bottom:18px"><tr><td style="border:none;vertical-align:middle"><img src="' + fileImg(LOGO_ID) + '" height="62"></td>' +
+    '<td bgcolor="#1f1f1f" style="background:#1f1f1f;border:none;text-align:right;padding:16px 18px;width:55%"><span style="color:#ffffff;font-size:20pt;font-weight:bold">SERVICE REPORT</span><br><span style="color:#5fb89a;font-size:10pt">' + esc(t.title || jobName) + '</span></td></tr></table>' +
+    '<h2 style="color:#2e7d64;font-size:11pt;margin:4px 0 3px">Job Details</h2><table>' +
     '<tr>' + cell('Quote / Job No.', [ref, wo].filter(String).join(' / ')) + cell('Date', Utilities.formatDate(date, TZ, 'd MMMM yyyy')) + '</tr>' +
     '<tr>' + cell('Site', p.site) + cell('Building', p.building) + '</tr>' +
     '<tr>' + cell('Location', p.location) + cell('Asset(s)', p.asset || jobName) + '</tr>' +
-    '<tr>' + cell('Technicians', s_(b.techs) || 'Jeffrey Park') + cell('Work Type', t.workType) + '</tr></table>' +
-    '<h3>Description of Work</h3><p>' + esc(t.desc(p)) + '</p>' +
-    '<h3>Findings</h3><p>' + esc(t.findings) + '</p>' +
-    '<h3>Actions Completed</h3><ul>' + t.actions(b.materials || []).map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' +
-    '<h3>Outcome</h3><p>' + esc(t.outcome) + '</p>' +
-    '<h3>Notes</h3><p>' + esc(notes) + '</p>' +
-    '<h3>Recommendations</h3><p>' + esc(t.recs) + '</p>' +
-    '<div class="so"><div>Supervisor Sign-Off</div><img src="' + fileImg(SIGNOFF_ID) + '"></div>' +
+    '<tr>' + cell('Technicians', s_(b.techs) || 'Jeffrey, Harrison & Stephan') + cell('Work Type', t.workType) + '</tr></table>' +
+    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Description of Work</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(t.desc(p)) + '</p>' +
+    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Findings</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(t.findings) + '</p>' +
+    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Actions Completed</h3><ul>' + t.actions(b.materials || []).map(a => '<li style="font-size:8.5pt;margin:0">' + esc(a) + '</li>').join('') + '</ul>' +
+    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Outcome</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(t.outcome) + '</p>' +
+    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Notes</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(notes) + '</p>' +
+    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Recommendations</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(t.recs) + '</p>' +
+    '<table style="width:45%;border-collapse:collapse;margin-top:14px"><tr><td bgcolor="#4a8f78" style="background:#4a8f78;color:#ffffff;font-weight:bold;padding:5px 8px;border:1px solid #9bbcb0">Supervisor Sign-Off</td></tr><tr><td style="border:1px solid #9bbcb0;padding:6px 8px"><img src="' + fileImg(SIGNOFF_ID) + '" height="64"></td></tr></table>' +
     pairs_(before, after, img, esc) +
     '</body></html>';
 
   const name = ref + ' - SR.pdf';
   const old = docs.getFilesByName(name);
   while (old.hasNext()) { const o = old.next(); try { o.setTrashed(true); } catch (e) { o.setName(ref + ' - SR (old ' + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd-HHmm') + ').pdf'); } }
-  const pdf = docs.createFile(Utilities.newBlob(html, 'text/html', 'sr.html').getAs('application/pdf').setName(name));
+  const pdf = docs.createFile(htmlToPdf_(html).setName(name));
   foldersSheet_().getRange(jf.row, F.sr).setValue('✓');
   log_(b.by, 'Service report made', ref, wo, '', name, pdf.getId());
   return { ok: true, url: pdf.getUrl(), name: name, before: before.length, after: after.length };
+}
+
+/**
+ * HTML -> PDF through a temporary Google Doc, which keeps table colours (the plain HTML converter drops them).
+ * Falls back to the plain converter if the Doc route fails.
+ */
+function htmlToPdf_(html) {
+  try {
+    const boundary = 'sr' + Date.now();
+    const body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+      JSON.stringify({ name: '_tmp_sr', mimeType: 'application/vnd.google-apps.document' }) + '\r\n--' + boundary +
+      '\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n' + html + '\r\n--' + boundary + '--';
+    const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+      method: 'post', contentType: 'multipart/related; boundary=' + boundary, payload: body, headers: auth_(), muteHttpExceptions: true });
+    const id = JSON.parse(res.getContentText()).id;
+    if (!id) throw new Error(res.getContentText().slice(0, 200));
+    try {
+      return UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=application/pdf', { headers: auth_() }).getBlob();
+    } finally { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} }
+  } catch (e) {
+    Logger.log('Doc route failed, using plain converter: ' + e);
+    return Utilities.newBlob(html, 'text/html', 'sr.html').getAs('application/pdf');
+  }
 }
 
 /** Editor test: builds the SR for one job without the app. */
@@ -641,9 +713,47 @@ function nightlySweep() {
       if (Number(sheet.getRange(f.row, col).getValue() || 0) !== count) { sheet.getRange(f.row, col).setValue(count); recounted++; }
     }
   }
-  Logger.log('Photo tidy: ' + renamed + ' renamed, ' + recounted + ' counts fixed');
-  return { renamed: renamed, recounted: recounted };
+  const rebuilt = srRefresh_(started);
+  Logger.log('Photo tidy: ' + renamed + ' renamed, ' + recounted + ' counts fixed, ' + rebuilt.length + ' service reports rebuilt ' + rebuilt.join(' '));
+  return { renamed: renamed, recounted: recounted, rebuilt: rebuilt };
 }
+
+/**
+ * Part of the nightly sweep: rebuilds a job's service report when its Before/After photos have changed
+ * (added, removed or renamed) since the report was last made, so the SR always shows the photos in the folders.
+ * Covers jobs from November 2026 on, in last month / this month / next month. Only jobs that already have an SR
+ * (✓ on the Folders tab) and a standard report type; sensors and one-off jobs are left alone.
+ */
+function srRefresh_(started) {
+  const now = new Date();
+  const want = [-1, 0, 1].map(k => Utilities.formatDate(new Date(now.getFullYear(), now.getMonth() + k, 1), TZ, 'yyyy-MM')).filter(ym => ym >= '2026-11');
+  const props = PropertiesService.getScriptProperties();
+  const index = foldersIndex_();
+  const done = [], seen = {};
+  for (const job of readWO_()) {
+    if (Date.now() - started > 5 * 60 * 1000) { Logger.log('SR refresh stopped early (time limit); the rest is picked up next run'); break; }
+    if (want.indexOf(job.ym) < 0 || !job.ref || seen[job.ref + '|' + job.wo]) continue;
+    seen[job.ref + '|' + job.wo] = true;
+    const type = type_(job.job, job.ref);
+    if (type === 'sensors' || type === 'other' || !SR[type]) continue;
+    const f = findFolder_(index, job.ref, job.wo);
+    if (!f || !/✓/.test(f.sr)) continue;
+    let folder; try { folder = DriveApp.getFolderById(idFromUrl_(f.url)); } catch (e) { continue; }
+    const list = k => { const it = folder.getFoldersByName(SUB[k]); return it.hasNext() ? images_(it.next()) : []; };
+    const sig = ['before', 'after'].map(k => list(k).map(p => p.id + ':' + p.name).join(',')).join('|');
+    const key = 'SRSIG6_' + job.ref + '_' + job.wo;
+    if (props.getProperty(key) === Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, sig))) continue;
+    try {
+      finish_({ ref: job.ref, wo: job.wo, by: 'Nightly sweep' });
+      props.setProperty(key, Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, sig)));
+      done.push(job.ref);
+    } catch (e) { Logger.log('SR refresh failed for ' + job.ref + ': ' + e); }
+  }
+  return done;
+}
+
+/** Run from the editor to rebuild the service reports straight away instead of waiting for the night. */
+function refreshReportsNow() { Logger.log(srRefresh_(Date.now())); }
 
 /**
  * One-off repair for the 27 Nov 2026 tidy run, which numbered loose photos too high and renamed "VP26188 …" photos in the VP26188.B folder.
@@ -691,3 +801,8 @@ function setupSweep() {
   ScriptApp.newTrigger('nightlySweep').timeBased().atHour(2).everyDays(1).inTimezone(TZ).create();
   try { SpreadsheetApp.getUi().alert('Nightly photo tidy is on. It runs around 2am every night.'); } catch (e) { Logger.log('Nightly photo tidy is on'); }
 }
+
+
+
+
+
