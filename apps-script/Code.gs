@@ -517,47 +517,36 @@ function pairs_(before, after, img, esc) {
   const num = (f, i) => { const m = String(f.name).match(/\b(?:Before|After) (\d+)\b/i); return m ? Number(m[1]) : i + 1; };
   const uniq = l => new Set(l.map(num)).size === l.length;
   const byNum = uniq(before) && uniq(after);     // app photos: Before N sits beside After N
-  const B = {}, A = {};
-  before.forEach((f, i) => { B[byNum ? num(f, i) : i + 1] = f; });
-  after.forEach((f, i) => { A[byNum ? num(f, i) : i + 1] = f; });
-  const keys = Object.keys(Object.assign({}, B, A)).map(Number).sort((x, y) => x - y);
-  const cap = (f, fallback) => f ? esc(String(f.name).replace(/\.[a-z0-9]+$/i, '').split(' - ').slice(byNum ? -1 : -2).join(' - ')) : fallback;
-  if (!keys.length) return '';
+  const cap = f => esc(String(f.name).replace(/\.[a-z0-9]+$/i, '').split(' - ').slice(byNum ? -1 : -2).join(' - '));
   const dims = f => { try { const m = JSON.parse(UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?fields=imageMediaMetadata(width,height,rotation)', { headers: auth_() }).getContentText()).imageMediaMetadata || {}; const rot = m.rotation === 1 || m.rotation === 3; return { w: (rot ? m.height : m.width) || 4, h: (rot ? m.width : m.height) || 3 }; } catch (e) { return { w: 4, h: 3 }; } };
-  const fit = (f, bw, bh) => { const d = dims(f); const k = Math.min(bw / d.w, bh / d.h); return { w: Math.round(d.w * k), h: Math.round(d.h * k) }; };
-  const pic = (f, bw, bh, label) => {
-    if (!f) return '<td style="width:' + bw + 'px;height:' + bh + 'px;border:1px dashed #9bbcb0;text-align:center;font-size:8pt;color:#999">' + label + '<br>not taken</td>';
-    const src = img(f.id); const s = fit(f, bw, bh);
-    return '<td style="width:' + bw + 'px;text-align:center;vertical-align:top;border:none">' + (src ? '<img src="' + src + '" width="' + s.w + '" height="' + s.h + '">' : '') + '<div class="cap">' + label + '</div></td>';
+  const BW = SR_PHOTO.w, BH = SR_PHOTO.h;
+  const pic = f => {
+    if (!f) return '<td style="width:' + BW + 'px;border:none"></td>';   // no "not taken" placeholders
+    const src = img(f.id), d = dims(f), k = Math.min(BW / d.w, BH / d.h);
+    return '<td style="width:' + BW + 'px;height:' + (BH + 16) + 'px;text-align:center;vertical-align:top;border:none;padding:2px 4px">' +
+      (src ? '<img src="' + src + '" width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '">' : '') + '<div class="cap">' + cap(f) + '</div></td>';
   };
-  const PAGE_W = 560, PAGE_H = 600;   // usable px on the A4 page under the heading
-  if (keys.length <= 6) {
-    const bw = Math.floor((PAGE_W - 20) / 2), bh = Math.min(330, Math.floor(PAGE_H / keys.length) - 22);
-    const rows = keys.map(n => '<tr>' + pic(B[n], bw, bh, cap(B[n], 'Before ' + n)) + pic(A[n], bw, bh, cap(A[n], 'After ' + n)) + '</tr>').join('');
-    return '<p style="page-break-after:always;margin:0"></p><h2>Before and After Photos</h2><table style="border:none">' + rows + '</table>';
+  // Rows of two: Before N beside After N for app photos, otherwise all befores then all afters.
+  let rows = [];
+  if (byNum) {
+    const B = {}, A = {}; before.forEach((f, i) => { B[num(f, i)] = f; }); after.forEach((f, i) => { A[num(f, i)] = f; });
+    const keys = Object.keys(Object.assign({}, B, A)).map(Number).sort((x, y) => x - y);
+    const lone = [];
+    keys.forEach(n => { if (B[n] && A[n]) rows.push([B[n], A[n]]); else lone.push(B[n] || A[n]); });
+    for (let i = 0; i < lone.length; i += 2) rows.push([lone[i], lone[i + 1]]);
+  } else {
+    const all = before.concat(after);
+    for (let i = 0; i < all.length; i += 2) rows.push([all[i], all[i + 1]]);
   }
-  // More than 6 rows: Before grid then After grid, sized to share one page; only if photos would get too small, one page each.
-  const kB = Object.keys(B).map(Number).sort((x, y) => x - y), kA = Object.keys(A).map(Number).sort((x, y) => x - y);
-  const sizeFor = (lists, h) => {   // pick the column count that gives the biggest photos
-    let best = null;
-    for (let cols = 2; cols <= 5; cols++) {
-      const rowsN = lists.reduce((t, k) => t + Math.ceil(k.length / cols), 0);
-      const bw = Math.floor((PAGE_W - 10 * cols) / cols), bh = Math.min(260, Math.floor((h - 30 * lists.length) / rowsN) - 22);
-      const eff = Math.min(bw * 0.75, bh);
-      if (!best || eff > best.eff) best = { cols: cols, bw: bw, bh: bh, eff: eff };
-    }
-    return best;
-  };
-  const grid = (title, ks, map, z, brk) => {
-    if (!ks.length) return '';
-    let html = '';
-    for (let r = 0; r * z.cols < ks.length; r++) html += '<tr>' + ks.slice(r * z.cols, r * z.cols + z.cols).map(n => pic(map[n], z.bw, z.bh, cap(map[n], title.replace(/ Photos$/, '') + ' ' + n))).join('') + '</tr>';
-    return (brk ? '<p style="page-break-after:always;margin:0"></p>' : '') + '<h2>' + title + '</h2><table style="border:none">' + html + '</table>';
-  };
-  const both = sizeFor([kB, kA].filter(k => k.length), PAGE_H);
-  if (both.eff >= 70) return grid('Before Photos', kB, B, both, true) + grid('After Photos', kA, A, both, !kB.length);
-  return grid('Before Photos', kB, B, sizeFor([kB], PAGE_H), true) + grid('After Photos', kA, A, sizeFor([kA], PAGE_H), true);
+  if (!rows.length) return '';
+  let html = '';
+  for (let p = 0; p * SR_PHOTO.rows < rows.length; p++) {
+    html += '<p style="page-break-after:always;margin:0"></p>' + (p ? '' : '<h2>Before and After Photos</h2>') +
+      '<table style="border:none">' + rows.slice(p * SR_PHOTO.rows, (p + 1) * SR_PHOTO.rows).map(r => '<tr>' + pic(r[0]) + pic(r[1]) + '</tr>').join('') + '</table>';
+  }
+  return html;
 }
+const SR_PHOTO = { rows: 4, w: 270, h: 170 };   // 8 photos per page (4 rows of 2)
 
 /** The register's IPRO date (e.g. "23/11/26" or "20/10") as a Date, using the job's month for the year when it's missing. */
 function iproDate_(job) {
@@ -616,13 +605,12 @@ function finish_(b) {
     '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Findings</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(t.findings) + '</p>' +
     '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Actions Completed</h3><ul>' + t.actions(b.materials || []).map(a => '<li style="font-size:8.5pt;margin:0">' + esc(a) + '</li>').join('') + '</ul>' +
     '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Outcome</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(t.outcome) + '</p>' +
-    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Notes</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(notes) + '</p>' +
-    '<h3 style="color:#2e7d64;font-size:10pt;margin:3px 0 0">Recommendations</h3><p style="font-size:8.5pt;margin:0 0 1px">' + esc(t.recs) + '</p>' +
     '<table style="width:45%;border-collapse:collapse;margin-top:14px"><tr><td bgcolor="#4a8f78" style="background:#4a8f78;color:#ffffff;font-weight:bold;padding:5px 8px;border:1px solid #9bbcb0">Supervisor Sign-Off</td></tr><tr><td style="border:1px solid #9bbcb0;padding:6px 8px"><img src="' + fileImg(SIGNOFF_ID) + '" height="64"></td></tr></table>' +
     pairs_(before, after, img, esc) +
     '</body></html>';
 
   const name = ref + ' - SR.pdf';
+  if (b.preview) { const f = DriveApp.createFile(htmlToPdf_(html).setName('SAMPLE ' + name)); return { ok: true, id: f.getId() }; }
   const old = docs.getFilesByName(name);
   while (old.hasNext()) { const o = old.next(); try { o.setTrashed(true); } catch (e) { o.setName(ref + ' - SR (old ' + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd-HHmm') + ').pdf'); } }
   const pdf = docs.createFile(htmlToPdf_(html).setName(name));
@@ -753,6 +741,8 @@ function srRefresh_(started) {
 }
 
 /** Run from the editor to rebuild the service reports straight away instead of waiting for the night. */
+function sampleReport() { Logger.log(finish_({ ref: 'VP26169', wo: '501305042', preview: true }).id); }
+
 function refreshReportsNow() { Logger.log(srRefresh_(Date.now())); }
 
 /**
