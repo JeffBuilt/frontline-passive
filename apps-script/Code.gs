@@ -544,12 +544,12 @@ function pairs_(before, after, img, esc) {
   if (!rows.length) return '';
   let html = '';
   for (let p = 0; p * SR_PHOTO.rows < rows.length; p++) {
-    html += (p ? '<p style="page-break-before:always;margin:0"></p>' : '<h2 style="page-break-before:always">Before and After Photos</h2>') +
+    html += '<p style="page-break-before:always;margin:0"></p>' +   // no heading: Docs strands it at the foot of page 1
       '<table style="border:none">' + rows.slice(p * SR_PHOTO.rows, (p + 1) * SR_PHOTO.rows).map(r => '<tr>' + pic(r[0]) + pic(r[1]) + '</tr>').join('') + '</table>';
   }
   return html;
 }
-const SR_PHOTO = { rows: 4, w: 270, h: 185 };   // 8 photos per page (4 rows of 2)
+const SR_PHOTO = { rows: 4, w: 290, h: 210 };   // 8 photos per page (4 rows of 2)
 
 /** The register's IPRO date (e.g. "23/11/26" or "20/10") as a Date, using the job's month for the year when it's missing. */
 function iproDate_(job) {
