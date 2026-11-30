@@ -527,7 +527,7 @@ function pairs_(before, after, img, esc) {
     if (!f) return '<td style="width:' + BW + 'px;border:none"></td>';   // no "not taken" placeholders
     const src = img(f.id), d = dims(f), k = Math.min(BW / d.w, BH / d.h);
     return '<td style="width:' + BW + 'px;height:' + (BH + 16) + 'px;text-align:center;vertical-align:top;border:none;padding:2px 4px">' +
-      (src ? '<img src="' + src + '" width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '">' : '') + '<div class="cap">' + cap(f) + '</div></td>';
+      (src ? '<img src="' + src + '" width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '"><br>' : '') + '<span class="cap">' + cap(f) + '</span></td>';
   };
   // Rows of two: Before N beside After N for app photos, otherwise all befores then all afters.
   let rows = [];
@@ -549,7 +549,7 @@ function pairs_(before, after, img, esc) {
   }
   return html;
 }
-const SR_PHOTO = { rows: 4, w: 290, h: 210 };   // 8 photos per page (4 rows of 2)
+const SR_PHOTO = { rows: 4, w: 290, h: 180 };   // h caps portrait photos so 4 rows always fit   // 8 photos per page (4 rows of 2)
 
 /** The register's IPRO date (e.g. "23/11/26" or "20/10") as a Date, using the job's month for the year when it's missing. */
 function iproDate_(job) {
