@@ -705,6 +705,7 @@ function nightlySweep() {
     }
   }
   const rebuilt = srRefresh_(started);
+  if (rebuilt.more) ScriptApp.newTrigger('sweepContinue').timeBased().after(10 * 60 * 1000).create();   // busy night: carry on shortly instead of waiting a day
   Logger.log('Photo tidy: ' + renamed + ' renamed, ' + recounted + ' counts fixed, ' + rebuilt.length + ' service reports rebuilt ' + rebuilt.join(' '));
   return { renamed: renamed, recounted: recounted, rebuilt: rebuilt };
 }
@@ -722,7 +723,7 @@ function srRefresh_(started) {
   const index = foldersIndex_();
   const done = [], seen = {};
   for (const job of readWO_()) {
-    if (Date.now() - started > 5 * 60 * 1000) { Logger.log('SR refresh stopped early (time limit); the rest is picked up next run'); break; }
+    if (Date.now() - started > 5 * 60 * 1000) { Logger.log('SR refresh stopped early (time limit); continuing in 10 minutes'); done.more = true; break; }
     if (want.indexOf(job.ym) < 0 || !job.ref || seen[job.ref + '|' + job.wo]) continue;
     seen[job.ref + '|' + job.wo] = true;
     const type = type_(job.job, job.ref);
@@ -745,6 +746,12 @@ function srRefresh_(started) {
 
 /** Run from the editor to rebuild the service reports straight away instead of waiting for the night. */
 function sampleReport() { Logger.log(finish_({ ref: 'VP26169', wo: '501305042', preview: true }).id); }
+
+/** One-off follow-up run, booked by nightlySweep when it ran out of time. Clears its own trigger first. */
+function sweepContinue() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'sweepContinue').forEach(t => ScriptApp.deleteTrigger(t));
+  nightlySweep();
+}
 
 function refreshReportsNow() { Logger.log(srRefresh_(Date.now())); }
 
@@ -791,8 +798,8 @@ function repairTidy27Nov() {
 /** Run once (sheet menu Frontline > Turn on nightly photo tidy). Runs every night around 2am. */
 function setupSweep() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'nightlySweep').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('nightlySweep').timeBased().everyHours(1).create();   // hourly: each run has a 5-min cap, so busy nights catch up within the hour
-  try { SpreadsheetApp.getUi().alert('Photo tidy is on. It runs every hour.'); } catch (e) { Logger.log('Photo tidy is on (hourly)'); }
+  ScriptApp.newTrigger('nightlySweep').timeBased().atHour(3).nearMinute(30).everyDays(1).inTimezone(TZ).create();   // 3:30am, after the 2:30am finish
+  try { SpreadsheetApp.getUi().alert('Photo tidy is on. It runs around 3:30am every night, and keeps going in 10-minute rounds until every report is done.'); } catch (e) { Logger.log('Photo tidy is on (3:30am)'); }
 }
 
 
