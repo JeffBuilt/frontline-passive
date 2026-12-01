@@ -791,8 +791,8 @@ function repairTidy27Nov() {
 /** Run once (sheet menu Frontline > Turn on nightly photo tidy). Runs every night around 2am. */
 function setupSweep() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'nightlySweep').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('nightlySweep').timeBased().atHour(2).everyDays(1).inTimezone(TZ).create();
-  try { SpreadsheetApp.getUi().alert('Nightly photo tidy is on. It runs around 2am every night.'); } catch (e) { Logger.log('Nightly photo tidy is on'); }
+  ScriptApp.newTrigger('nightlySweep').timeBased().everyHours(1).create();   // hourly: each run has a 5-min cap, so busy nights catch up within the hour
+  try { SpreadsheetApp.getUi().alert('Photo tidy is on. It runs every hour.'); } catch (e) { Logger.log('Photo tidy is on (hourly)'); }
 }
 
 
