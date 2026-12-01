@@ -1,9 +1,9 @@
 /* Frontline app v3.0 - stripped back: month > jobs > before/after photos > docs > report. Offline-first. */
 'use strict';
 
-const APP_VERSION = '3.5.0';
+const APP_VERSION = '3.5.2';
 const SERVER_URL = 'https://script.google.com/macros/s/AKfycbyZOt9Zo4c6xSaY2YV8H8NXMR4NHx77dT6tz_qEVp1bZX-rNVVZJ7nDVpnh2G2DF_wW/exec';
-const MAX_PX = 1600, JPEG_Q = 0.78;
+const MAX_PX = 1400, JPEG_Q = 0.72;   // ~40% smaller uploads; still sharp on the service report
 const TYPES = [['passive', 'Passive fire'], ['filters', 'Filters'], ['water', 'Water filters'], ['sit', 'SIT'], ['repairs', 'Fire repairs'], ['other', 'Other']];
 const TYPE_NAME = Object.fromEntries(TYPES);
 const MATERIALS = ['Collars on cables', 'Intumescent sealant', 'HPE sealant on collars', 'Metal straps', 'Fire pillows', 'Fire batt / panel', 'Lagging wrap', 'Cable tray system'];
@@ -289,7 +289,7 @@ async function sync() {
       S.queue = q;
       if (!q.length) break;
       const it = q[0];
-      const out = await api('upload', { uid: it.k, ref: it.ref, wo: it.wo, loc: it.loc, unit: it.unit, kind: it.kind, num: it.num || 0, data: it.data, t: it.t }, 120000);
+      const out = await api('upload', { uid: it.k, ref: it.ref, wo: it.wo, loc: it.loc, unit: it.unit, kind: it.kind, num: it.num || 0, data: it.data, t: it.t }, 60000);
       await idb.del('queue', it.k);
       const f = findJob(it.ref, it.wo);
       if (f) { f.job[it.kind] = out.count; ls.set('months', S.months); }
@@ -298,7 +298,8 @@ async function sync() {
       renderSync();
     }
   } catch (e) {
-    if (navigator.onLine) toast('Upload paused: ' + e.message + '. It will retry.');
+    if (navigator.onLine) toast('Upload paused (weak signal). Retrying in 15 s.');
+    clearTimeout(S.retry); S.retry = setTimeout(sync, 15000);   // before, a failed upload sat there until the app was reopened
   } finally {
     S.syncing = false; render();
   }
@@ -809,6 +810,7 @@ document.addEventListener('input', e => {
 });
 $('#camIn').addEventListener('change', e => addFiles([...e.target.files]));
 $('#libIn').addEventListener('change', e => addFiles([...e.target.files]));
+setInterval(() => { if (S.queue.length && !S.syncing && !document.hidden) sync(); }, 20000);   // keep pushing while photos are waiting
 window.addEventListener('online', () => { S.online = true; renderSync(); sync(); loadMonths(true); });
 window.addEventListener('offline', () => { S.online = false; renderSync(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) { sync(); if (Date.now() - S.loadedAt > 5 * 60000) loadMonths(true); } });
