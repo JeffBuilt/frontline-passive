@@ -1,7 +1,7 @@
 /* Frontline app v3.0 - stripped back: month > jobs > before/after photos > docs > report. Offline-first. */
 'use strict';
 
-const APP_VERSION = '3.5.3';
+const APP_VERSION = '3.6.0';
 const SERVER_URL = 'https://script.google.com/macros/s/AKfycbyZOt9Zo4c6xSaY2YV8H8NXMR4NHx77dT6tz_qEVp1bZX-rNVVZJ7nDVpnh2G2DF_wW/exec';
 const MAX_PX = 1400, JPEG_Q = 0.72;   // ~40% smaller uploads; still sharp on the service report
 const TYPES = [['passive', 'Passive fire'], ['filters', 'Filters'], ['water', 'Water filters'], ['sit', 'SIT'], ['repairs', 'Fire repairs'], ['other', 'Other']];
@@ -375,7 +375,7 @@ function monthsView() {
       (late ? '<div class="latetag">Last month · still to finish</div>' : '') +
       '<div><span class="mn">' + esc(m.label) + '</span><span class="yr">' + m.year + '</span></div>' +
       '<div class="money"><b>' + money(p.done) + '</b> of ' + money(p.tot) + ' <span class="jn">· ' + p.nDone + '/' + p.n + ' jobs</span></div>' + bar(p) +
-      key(p) + '</button>';
+      key(p) + (m.total > p.tot + 1 ? '<div class="mtot"><span>Month total incl. sensors and SIT</span><span>' + money(m.total) + '</span></div>' : '') + '</button>';
   };
   let doneRow = '';
   if (sp.prev) {
@@ -398,7 +398,8 @@ function monthsView() {
     return '<button class="mini' + (low ? ' low' : '') + '" data-act="month" data-ym="' + m.ym + '">' +
       '<span class="mm">' + esc(m.label.slice(0, 3)) + (m.ym.slice(5) === '01' ? ' ' + m.year.slice(2) : '') + '</span>' +
       '<span class="mbar"><i style="width:' + (t / top * 100) + '%"></i></span>' +
-      '<span class="mv">' + money(t) + '</span><span class="lt">' + (low ? '<span class="lowtag">Low</span>' : '') + '</span></button>';
+      '<span class="mv">' + money(t) + '</span><span class="lt">' + (low ? '<span class="lowtag">Low</span>' : '') + '</span></button>' +
+      (m.total > t + 1 ? '<div class="mtot2">total ' + money(m.total) + '</div>' : '');
   }).join('');
   const tiles = tile + (ahead.length ? '<div class="ahead"><div class="ah">Coming up · work booked</div>' + minis + '</div>' : '');
   const when = S.loadedAt ? new Date(S.loadedAt).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';

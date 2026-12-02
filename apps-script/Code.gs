@@ -224,12 +224,13 @@ function months_() {
     return Utilities.formatDate(d, TZ, 'yyyy-MM');
   });
   const folders = foldersIndex_();
-  const by = {};
-  want.forEach(ym => by[ym] = []);
+  const by = {}, total = {};
+  want.forEach(ym => { by[ym] = []; total[ym] = 0; });
   readWO_().forEach(r => {
     if (!by[r.ym]) return;
     const type = type_(r.job, r.ref);
-    if (type === 'sensors' || /lost/i.test(r.status)) return;
+    if (!/lost/i.test(r.status)) total[r.ym] += money_(r.price);   // whole month, sensors and SIT included (shown small on the main page)
+    if (type === 'sensors' || type === 'sit' || /lost/i.test(r.status)) return;   // SIT is outsourced, sensors need no site work
     if (!r.ref && !r.loc) return; // empty placeholder rows
     const f = findFolder_(folders, r.ref, r.wo);
     by[r.ym].push({
@@ -239,7 +240,7 @@ function months_() {
   });
   return want.map((ym, i) => {
     const m = Number(ym.slice(5)) - 1;
-    return { ym: ym, label: MONTHS[m], year: ym.slice(0, 4), jobs: by[ym], when: i === 0 ? 'past' : i === 1 ? 'now' : 'ahead' };
+    return { ym: ym, label: MONTHS[m], year: ym.slice(0, 4), jobs: by[ym], total: Math.round(total[ym]), when: i === 0 ? 'past' : i === 1 ? 'now' : 'ahead' };
   });
 }
 
