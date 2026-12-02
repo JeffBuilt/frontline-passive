@@ -1,7 +1,7 @@
 /* Frontline app v3.0 - stripped back: month > jobs > before/after photos > docs > report. Offline-first. */
 'use strict';
 
-const APP_VERSION = '3.5.2';
+const APP_VERSION = '3.5.3';
 const SERVER_URL = 'https://script.google.com/macros/s/AKfycbyZOt9Zo4c6xSaY2YV8H8NXMR4NHx77dT6tz_qEVp1bZX-rNVVZJ7nDVpnh2G2DF_wW/exec';
 const MAX_PX = 1400, JPEG_Q = 0.72;   // ~40% smaller uploads; still sharp on the service report
 const TYPES = [['passive', 'Passive fire'], ['filters', 'Filters'], ['water', 'Water filters'], ['sit', 'SIT'], ['repairs', 'Fire repairs'], ['other', 'Other']];
@@ -163,7 +163,7 @@ async function loadMonths(quiet) {
   S.loading = true; if (!quiet) render();
   try {
     const out = await api('months');
-    S.months = out.months; S.loadedAt = Date.now(); S.error = '';
+    S.months = out.months.map(m => Object.assign(m, { jobs: m.jobs.filter(j => j.type !== 'sit') })); S.loadedAt = Date.now(); S.error = '';   // SIT is outsourced: off the monthly work, like sensors
     ls.set('months', S.months); ls.set('loadedAt', S.loadedAt);
     prefetch();
   } catch (e) {
