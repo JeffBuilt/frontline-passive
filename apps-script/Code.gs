@@ -267,9 +267,12 @@ function foldersIndex_() {
 }
 
 function findFolder_(index, ref, wo) {
-  return index.find(f => ref && f.ref === ref && (!wo || !f.wo || f.wo === wo)) ||
-    index.find(f => ref && f.ref === ref) ||
-    index.find(f => wo && f.wo === wo) || null;
+  const same = f => ref && f.ref === ref;
+  if (!wo) return index.find(f => same(f) && !f.wo) || null;   // no WO yet: never borrow the folder of an older job that reused the VP number
+  return index.find(f => same(f) && f.wo === wo) ||
+    index.find(f => same(f) && !f.wo) ||
+    index.find(f => same(f)) ||
+    index.find(f => f.wo === wo) || null;
 }
 
 function idFromUrl_(url) { const m = String(url).match(/[-\w]{25,}/); return m ? m[0] : ''; }
